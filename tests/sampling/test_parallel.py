@@ -128,7 +128,6 @@ def test_remote_pipe_closed():
             pm.sample(step=step, mp_ctx="spawn", tune=2, draws=2, cores=2, chains=2)
 
 
-@pytest.mark.skip(reason="Unclear")
 @pytest.mark.parametrize("mp_start_method", ["spawn", "fork"])
 def test_abort(mp_start_method):
     with pm.Model() as model:
@@ -154,20 +153,24 @@ def test_abort(mp_start_method):
             10,
             step,
             chain=3,
-            seed=1,
+            rng=np.random.default_rng(1),
             mp_ctx=ctx,
             start={"a": floatX(np.array([1.0])), "b_log__": floatX(np.array(2.0))},
             step_method_pickled=step_method_pickled,
+            blas_cores=None,
         )
         proc.start()
         while True:
             proc.write_next()
             out = ps.ProcessAdapter.recv_draw([proc])
-            if out[1]:
+            # Abort while the chain is still sampling. After the last draw the
+            # process exits and closes its pipe, so it can't receive the message.
+            if abort or out[1]:
                 break
         if abort:
             proc.abort()
-        proc.join()
+        proc.join(timeout=60)
+        assert proc._process.exitcode == 0
 
 
 @pytest.mark.parametrize("mp_start_method", ["spawn", "fork"])
